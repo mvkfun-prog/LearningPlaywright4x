@@ -1,6 +1,6 @@
 # Learning Playwright 4x
 
-Hands-on Playwright examples in TypeScript, built step by step while learning the framework. The lesson folders in [tests/](tests/) cover test basics, annotations, code generation, browser contexts, and navigation.
+Hands-on Playwright examples in TypeScript, built step by step while learning the framework. The lesson folders in [tests/](tests/) cover test basics, annotations, code generation, browser contexts, navigation, locators, session storage, custom reporting, handling multiple elements, and web tables.
 
 ## Setup
 
@@ -11,6 +11,13 @@ git clone https://github.com/mvkfun-prog/LearningPlaywright4x.git
 cd LearningPlaywright4x
 npm install
 npx playwright install
+```
+
+Optional, only for the session storage lesson (16): create a `.env` file with your own VWO login. `.env` is git-ignored.
+
+```
+VWO_USER=you@example.com
+VWO_PASS=your-password
 ```
 
 ## Project Structure
@@ -32,9 +39,34 @@ LearningPlaywright4x/
 │   ├── 04_BCP_Browser_BrowserContext_Page/
 │   │   ├── 08_BCP_Example.spec.ts
 │   │   └── 09_TC_TTA_Cart_FullHD_iPhone.spec.ts
-│   └── 05_Locator_Commands/
-│       └── 10_TC_Navigation.spec.ts
-├── playwright.config.ts              # Chromium, Firefox, and WebKit test configuration
+│   ├── 05_Locator_Commands/
+│   │   ├── 10_TC_Navigation.spec.ts
+│   │   ├── 11_Project_VWO.spec.ts
+│   │   ├── 12_Project2_VWO_Freetrial.spec.ts
+│   │   ├── Project_login.spec.ts
+│   │   └── xpath_practice.png
+│   ├── 06_Playwright_Locators/
+│   │   ├── 13_PW_Locators_Wingify.spec.ts
+│   │   ├── 14_PW_Locators_CURA.spec.ts
+│   │   └── 15_TTA_Cart.login.spec.ts
+│   ├── 07_Session_Storage/
+│   │   ├── SessionStorage.ts            # logs in once and saves user-session.json
+│   │   └── 16_TestWingifyDashboard.spec.ts
+│   ├── 08_CustomReporter/
+│   │   ├── 17_TTACart_CurtomReporter.spec.ts
+│   │   └── 17_TTACart_CurtomReporter.ts
+│   ├── 09_Multiple_Element_Filter/
+│   │   ├── 18_ME.spec.ts
+│   │   ├── 19_ME_Footer.spec.ts
+│   │   └── 20_ME_Filter.spec.ts
+│   └── 10_Webtables/
+│       ├── 21_WT.spec.ts
+│       └── 22_WT_PW_Filter.spec.ts
+├── utils/
+│   ├── CustomTTAReporter.ts           # HTML report reporter (active)
+│   └── CustomReporter.ts              # simple console-only reporter
+├── playwright.config.ts              # Chromium project, Allure + TTA HTML reporters
+├── tsconfig.json
 ├── .github/workflows/playwright.yml   # Tests on push / pull request
 └── package.json
 ```
@@ -221,9 +253,90 @@ This lesson calls `page.goto()` with a 4.5-second timeout, `waitUntil: 'load'`, 
 npx playwright test tests/05_Locator_Commands/10_TC_Navigation.spec.ts
 ```
 
+### 11-12, Project login. Locate elements with CSS and XPath
+
+Files: [11_Project_VWO.spec.ts](tests/05_Locator_Commands/11_Project_VWO.spec.ts), [12_Project2_VWO_Freetrial.spec.ts](tests/05_Locator_Commands/12_Project2_VWO_Freetrial.spec.ts) and [Project_login.spec.ts](tests/05_Locator_Commands/Project_login.spec.ts).
+
+- **11:** logs in to the Wingify (VWO) app with wrong credentials using CSS id selectors (`#login-username`), then reads the error message.
+- **12:** fills the Wingify free-trial form with an invalid email using XPath (`//input[@id='...']`, `contains(@class, ...)`) and attribute selectors (`[data-qa='...']`), then checks the error text.
+- **Project_login:** opens the CURA Healthcare demo and clicks **Make Appointment**.
+- `xpath_practice.png` is a reference image for XPath syntax.
+
+```bash
+npx playwright test tests/05_Locator_Commands/
+```
+
+### 13-15. Playwright's recommended locators
+
+Files: [13_PW_Locators_Wingify.spec.ts](tests/06_Playwright_Locators/13_PW_Locators_Wingify.spec.ts), [14_PW_Locators_CURA.spec.ts](tests/06_Playwright_Locators/14_PW_Locators_CURA.spec.ts) and [15_TTA_Cart.login.spec.ts](tests/06_Playwright_Locators/15_TTA_Cart.login.spec.ts).
+
+These use user-facing locators instead of CSS or XPath:
+
+| Locator | Example |
+|---|---|
+| `getByRole` | `page.getByRole('button', { name: 'Login' })` |
+| `getByLabel` | `page.getByLabel('Username')` |
+| `getByPlaceholder` | `page.getByPlaceholder('Username', { exact: true })` |
+
+- **14:** logs in to the CURA demo with its public demo credentials and checks that the **Make Appointment** heading appears.
+- **15:** logs in to the TTA cart as `locked_out_user` and verifies the "locked out" alert.
+
+```bash
+npx playwright test tests/06_Playwright_Locators/
+```
+
+### 16. Reuse a logged-in session (storage state)
+
+Files: [SessionStorage.ts](tests/07_Session_Storage/SessionStorage.ts) and [16_TestWingifyDashboard.spec.ts](tests/07_Session_Storage/16_TestWingifyDashboard.spec.ts).
+
+1. `SessionStorage.ts` logs in once with `VWO_USER` / `VWO_PASS` from `.env`, then saves cookies and local storage with `context.storageState({ path: './user-session.json' })`.
+2. The spec loads that file with `test.use({ storageState })` and opens dashboard pages directly, with no login step.
+
+`user-session.json` contains your login session, so it is git-ignored. If it doesn't exist, the tests are skipped.
+
+```bash
+npm run session:save
+npx playwright test tests/07_Session_Storage/
+```
+
+### 17. Steps and screenshots for the custom report
+
+File: [17_TTACart_CurtomReporter.spec.ts](tests/08_CustomReporter/17_TTACart_CurtomReporter.spec.ts)
+
+Wraps each action in `test.step()` and attaches a screenshot to every step with `step.attach()`. The [custom HTML report](#reports) then shows each step with its own screenshot.
+
+```bash
+npx playwright test tests/08_CustomReporter/
+```
+
+### 18-20. Handle multiple elements
+
+Files: [18_ME.spec.ts](tests/09_Multiple_Element_Filter/18_ME.spec.ts), [19_ME_Footer.spec.ts](tests/09_Multiple_Element_Filter/19_ME_Footer.spec.ts) and [20_ME_Filter.spec.ts](tests/09_Multiple_Element_Filter/20_ME_Filter.spec.ts).
+
+- `locator.allInnerTexts()` returns the text of every match as a `string[]`.
+- `locator.all()` returns a `Locator[]` you can loop over, for example to read each link's `href`.
+- `locator.filter({ hasText: '...' })` narrows a list of matches down to the one you want.
+
+```bash
+npx playwright test tests/09_Multiple_Element_Filter/
+```
+
+### 21-22. Web tables
+
+Files: [21_WT.spec.ts](tests/10_Webtables/21_WT.spec.ts) and [22_WT_PW_Filter.spec.ts](tests/10_Webtables/22_WT_PW_Filter.spec.ts).
+
+Both find which country "Helen Bennett" is in, two different ways:
+
+- **21:** builds an XPath for every cell (`//table[@id='customers']/tbody/tr[i]/td[j]`), loops over rows and columns, then reads the next cell with `following-sibling::td`.
+- **22:** does it in two lines: `page.locator('#customers tr').filter({ hasText: 'Helen Bennett' })`, then `.locator('td').nth(2)`, and asserts `toHaveText('UK')`.
+
+```bash
+npx playwright test tests/10_Webtables/
+```
+
 ## Test Runner vs Library Mode
 
-| | `@playwright/test` (01, 04-07, 09-10) | `playwright` library (02, 03, 08) |
+| | `@playwright/test` (01, 04-07, 09-22) | `playwright` library (02, 03, 08, SessionStorage) |
 |---|---|---|
 | File naming | `*.spec.ts` | any `.ts` |
 | Browser / context / page | created for you (fixtures) | you create and close them |
@@ -239,9 +352,51 @@ From [playwright.config.ts](playwright.config.ts):
 - `fullyParallel: true`: tests run in parallel.
 - `forbidOnly: !!process.env.CI`: CI rejects accidental `test.only()` calls.
 - `retries`: 2 on CI, 0 locally.
-- `reporter: 'html'`: open the report with `npx playwright show-report`.
+- `reporter`: [Allure](#allure-report) and the [custom TTA HTML reporter](#custom-tta-html-report). When you run with `--list`, it switches to the plain `list` reporter.
 - `trace: 'on-first-retry'`: records a trace when a test is retried.
-- `projects`: Chromium, Firefox, and WebKit are enabled; mobile device projects are commented out.
+- `screenshot: 'on'` and `video: 'on'`: every test records a screenshot and a video, which appear in the reports.
+- `projects`: only Chromium is enabled. Firefox, WebKit, and the mobile and branded-browser projects are commented out.
+
+## Reports
+
+### Custom TTA HTML report
+
+[utils/CustomTTAReporter.ts](utils/CustomTTAReporter.ts) is adapted from the reporter in [PramodDutta/AdvancePlaywrightFramework2x](https://github.com/PramodDutta/AdvancePlaywrightFramework2x/blob/main/src/utils/CustomReporter.ts). The original's AI features (AI Verdict, AI Data and Self-Heal tabs) need AI agent code this project doesn't have, so they were removed. The Flaky tab still works: it compares each run with the previous one, without the AI summary.
+
+During a run it prints a step-by-step summary in the terminal. At the end it prints a link:
+
+```
+✅ Report generated: tta-report/report_20261214_214004.html
+🔗 Open: file:///C:/.../tta-report/report_20261214_214004.html
+```
+
+| Output | What it is |
+|---|---|
+| `tta-report/report_<date_time>.html` | the report for one run, with filters, steps, screenshots and videos. It refreshes every 5 seconds while tests are running. |
+| `tta-report/index.html` | always opens the latest report (`start tta-report/index.html` on Windows) |
+| `tta-report/history.html` | list of every past run |
+| `reports/runs/run-<date_time>.json` | each test's status for that run, used by the Flaky tab |
+
+Both folders grow with every run and are git-ignored. Delete them when they get large.
+
+[utils/CustomReporter.ts](utils/CustomReporter.ts) is a smaller reporter that only prints results to the terminal. To use it instead, change the reporter path in `playwright.config.ts`.
+
+### Allure report
+
+`allure-playwright` writes raw results to `allure-results/`. Building the report needs Java installed:
+
+```bash
+npx allure serve allure-results
+```
+
+## Running a Single File on Windows
+
+Playwright treats the file argument as a regular expression, not as a path. In PowerShell, Tab completion fills in backslashes (`.\tests\06_...`), and in a regex `\t` means a tab character. The pattern then matches nothing, and you get **0 tests** with no clear error. Use forward slashes, or just part of the file name:
+
+```powershell
+npx playwright test tests/06_Playwright_Locators/14_PW_Locators_CURA.spec.ts
+npx playwright test 14_PW_Locators_CURA
+```
 
 ## Useful Commands
 
@@ -252,12 +407,14 @@ CI=1 npx playwright test --list       # check discovery and reject focused tests
 npx playwright test --headed         # run with a visible browser
 npx playwright test --ui             # interactive UI mode
 npx playwright test --debug          # step through with the inspector
-npx playwright show-report           # open the HTML report
+start tta-report/index.html          # open the latest TTA report (Windows)
+npx allure serve allure-results      # open the Allure report
+npm run session:save                 # save a logged-in VWO session (lesson 16)
 npx playwright codegen https://sdet.live   # record actions into code
 ```
 
 ## CI
 
-[.github/workflows/playwright.yml](.github/workflows/playwright.yml) runs the suite on every push and pull request to `main` / `master`. It installs dependencies and Playwright browsers, runs `npx playwright test`, and uploads the HTML report as a build artifact.
+[.github/workflows/playwright.yml](.github/workflows/playwright.yml) runs the suite on every push and pull request to `main` / `master`. It installs dependencies and Playwright browsers, runs `npx playwright test`, and uploads the `tta-report/` folder as a build artifact. The session storage tests are skipped in CI because `user-session.json` isn't there.
 
 The browser examples visit public practice sites and require internet access. The annotation lessons include intentional skips and an expected failure, so those outcomes are part of the examples.
